@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <glm/glm.hpp>
 
@@ -36,7 +36,11 @@ namespace mge
         bool m_bShowGrid = true;
         bool m_bShowAxes = true;
 
+        unsigned int m_Texture = 0;
+        bool m_bUseTexture = true;
+
         void BuildReferenceGeometry();
+        void BuildProceduralTexture();
 
     public:
         void SetWindow(GLFWwindow* window) { m_Window = window; }
@@ -64,5 +68,6 @@ namespace mge
         glm::vec3& GetLightDir() { return m_LightDir; }
         bool& ShowGrid() { return m_bShowGrid; }
         bool& ShowAxes() { return m_bShowAxes; }
+        bool& UseTexture() { return m_bUseTexture; }
     };
 }

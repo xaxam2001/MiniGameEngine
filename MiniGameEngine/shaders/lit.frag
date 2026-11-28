@@ -3,6 +3,10 @@
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec4 vColor;
+in vec2 vUV;
+
+uniform sampler2D uTexture;
+uniform int uUseTexture;
 
 uniform vec3 uLightDir;
 uniform vec3 uViewPos;
@@ -15,6 +19,8 @@ void main()
 {
     vec3 N = normalize(vNormal);
     vec3 baseColor = vColor.rgb;
+    if (uUseTexture != 0)
+        baseColor *= texture(uTexture, vUV).rgb;
 
     if (!gl_FrontFacing)
     {

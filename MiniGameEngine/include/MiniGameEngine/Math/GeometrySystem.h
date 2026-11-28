@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <random>
 #include <vector>
@@ -21,7 +21,8 @@ namespace mge
     {
         Cube = 0,
         SolidSphere = 1,
-        SphereSurface = 2
+        SphereSurface = 2,
+        CoplanarCube = 3
     };
 
     class GeometrySystem : public BaseSystem
@@ -50,7 +51,6 @@ namespace mge
         bool m_bDoubleSided = false;
         float m_FaceAlpha = 0.45f;
         float m_PointSize = 9.0f;
-        float m_TetShrink = 0.90f; // Shrinks each Delaunay tetrahedron toward its centroid
 
         // GPU Meshes
         LitTriangleMesh m_FaceMesh;

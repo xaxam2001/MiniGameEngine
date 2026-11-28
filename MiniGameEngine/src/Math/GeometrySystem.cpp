@@ -1,4 +1,4 @@
-﻿#include "MiniGameEngine/Math/GeometrySystem.h"
+#include "MiniGameEngine/Math/GeometrySystem.h"
 
 #include <chrono>
 #include <cmath>
@@ -52,13 +52,52 @@ namespace mge
                 } while (glm::dot(p, p) > 1.0f);
                 p *= m_CloudRadius;
             }
-            else // SphereSurface
+            else if (m_Distribution == PointDistribution::SphereSurface)
             {
                 do
                 {
                     p = glm::vec3(dist(m_Rng), dist(m_Rng), dist(m_Rng));
                 } while (glm::dot(p, p) < 1e-4f || glm::dot(p, p) > 1.0f);
                 p = glm::normalize(p) * m_CloudRadius;
+            }
+            else // CoplanarCube : points sur les faces d'un cube (declenche des flips coplanaires)
+            {
+                // On place d'abord des points coplanaires non-sommets puis les 8 coins pour creer des faces coplanaires
+                const float r = m_CloudRadius;
+                if (i < 6)
+                {
+                    // Points decales sur chacune des 6 faces (excentres pour provoquer des flips Delaunay 2D)
+                    const glm::vec3 facePts[6] = {
+                        {  r,  0.35f * r,  0.20f * r },
+                        { -r, -0.30f * r,  0.25f * r },
+                        {  0.25f * r,  r, -0.35f * r },
+                        { -0.20f * r, -r,  0.30f * r },
+                        {  0.35f * r, -0.25f * r,  r },
+                        { -0.30f * r,  0.20f * r, -r }
+                    };
+                    p = facePts[i];
+                }
+                else if (i < 14)
+                {
+                    const int c = i - 6;
+                    p = glm::vec3((c & 1) ? r : -r, (c & 2) ? r : -r, (c & 4) ? r : -r);
+                }
+                else
+                {
+                    // Points supplementaires sur une face aleatoire du cube
+                    const int face = i % 6;
+                    const float u = dist(m_Rng) * r;
+                    const float v = dist(m_Rng) * r;
+                    switch (face)
+                    {
+                        case 0: p = {  r, u, v }; break;
+                        case 1: p = { -r, u, v }; break;
+                        case 2: p = { u,  r, v }; break;
+                        case 3: p = { u, -r, v }; break;
+                        case 4: p = { u, v,  r }; break;
+                        default: p = { u, v, -r }; break;
+                    }
+                }
             }
 
             m_Points.push_back(p);
@@ -114,13 +153,13 @@ namespace mge
         m_WireMesh.Clear();
         m_PointMesh.Clear();
 
-        // Highlight hull vertices in gold when in Convex Hull mode
-        std::unordered_set<int> highlightedVerts;
-        if (m_Mode == GeometryMode::ConvexHull3D)
-        {
-            highlightedVerts.insert(m_HullResult.hullVertexIndices.begin(),
-                                    m_HullResult.hullVertexIndices.end());
-        }
+        // Les deux modes produisent une surface triangulee : meme affichage, couleurs differentes
+        const bool isHull = (m_Mode == GeometryMode::ConvexHull3D);
+        const std::vector<TriangleFace>& surface = isHull ? m_HullResult.faces : m_DelaunayResult.faces;
+        const std::vector<int>& surfaceVerts = isHull ? m_HullResult.hullVertexIndices : m_DelaunayResult.hullVertexIndices;
+
+        // Highlight hull vertices in gold
+        std::unordered_set<int> highlightedVerts(surfaceVerts.begin(), surfaceVerts.end());
 
         const glm::vec4 defaultPointCol(0.92f, 0.94f, 0.98f, 1.0f);
         const glm::vec4 hullPointCol(1.00f, 0.78f, 0.22f, 1.0f);
@@ -131,13 +170,13 @@ namespace mge
             m_PointMesh.AddPoint(m_Points[i], isHighlighted ? hullPointCol : defaultPointCol);
         }
 
-        if (m_Mode == GeometryMode::ConvexHull3D)
         {
-            const glm::vec4 faceCol(0.24f, 0.62f, 0.92f, 1.0f);
+            const glm::vec4 faceCol = isHull ? glm::vec4(0.24f, 0.62f, 0.92f, 1.0f)
+                                             : glm::vec4(0.30f, 0.80f, 0.62f, 1.0f);
             const glm::vec4 wireCol(0.95f, 0.97f, 1.00f, 0.90f);
             std::unordered_set<EdgeKey> drawnEdges;
 
-            for (const auto& f : m_HullResult.faces)
+            for (const auto& f : surface)
             {
                 if (!f.bValid) continue;
                 const glm::vec3& a = m_Points[f.a];
@@ -154,34 +193,6 @@ namespace mge
                 tryAddEdge(f.a, f.b);
                 tryAddEdge(f.b, f.c);
                 tryAddEdge(f.c, f.a);
-            }
-        }
-        else // Delaunay3D
-        {
-            const glm::vec4 tetFaceCol(0.30f, 0.80f, 0.62f, 1.0f);
-            const glm::vec4 tetWireCol(0.85f, 0.98f, 0.92f, 0.85f);
-
-            for (const auto& tet : m_DelaunayResult.tetrahedra)
-            {
-                if (!tet.bValid) continue;
-
-                glm::vec3 a = m_Points[tet.a];
-                glm::vec3 b = m_Points[tet.b];
-                glm::vec3 c = m_Points[tet.c];
-                glm::vec3 d = m_Points[tet.d];
-
-                // Optionally shrink each tetrahedron toward its centroid to inspect interior structure
-                if (m_TetShrink < 0.999f)
-                {
-                    const glm::vec3 center = (a + b + c + d) * 0.25f;
-                    a = center + (a - center) * m_TetShrink;
-                    b = center + (b - center) * m_TetShrink;
-                    c = center + (c - center) * m_TetShrink;
-                    d = center + (d - center) * m_TetShrink;
-                }
-
-                m_FaceMesh.AddTetrahedron(a, b, c, d, tetFaceCol);
-                m_WireMesh.AddWireTetrahedron(a, b, c, d, tetWireCol);
             }
         }
 
@@ -259,7 +270,7 @@ namespace mge
         // --- Algorithm Mode ---
         int modeIdx = static_cast<int>(m_Mode);
         if (ImGui::RadioButton("Convex Hull 3D [1]", &modeIdx, 0) ||
-            ImGui::RadioButton("Delaunay 3D [2]", &modeIdx, 1))
+            ImGui::RadioButton("Delaunay (hull + flips) [2]", &modeIdx, 1))
         {
             m_Mode = static_cast<GeometryMode>(modeIdx);
             m_bNeedsRecompute = true;
@@ -269,10 +280,10 @@ namespace mge
 
         // --- Stats ---
         ImGui::Text("Points: %zu", m_Points.size());
-        if (m_Mode == GeometryMode::ConvexHull3D)
-            ImGui::Text("Hull Faces: %zu", m_HullResult.faces.size());
-        else
-            ImGui::Text("Tetrahedra: %zu", m_DelaunayResult.tetrahedra.size());
+        const SurfaceStats& st = (m_Mode == GeometryMode::ConvexHull3D) ? m_HullResult.stats : m_DelaunayResult.stats;
+        ImGui::Text("Hull: V=%d  E=%d  F=%d  (Euler %s)", st.vertices, st.edges, st.faces, st.EulerOk() ? "OK" : "KO");
+        if (m_Mode == GeometryMode::Delaunay3D)
+            ImGui::Text("Delaunay flips: %d  (degenerate fixed: %d)", st.flips, st.degenerateFixed);
         ImGui::Text("Compute Time: %.3f ms", m_LastComputeMs);
 
         ImGui::Separator();
@@ -280,9 +291,9 @@ namespace mge
         // --- Random Cloud Generator ---
         if (ImGui::CollapsingHeader("Point Cloud Generator", ImGuiTreeNodeFlags_DefaultOpen))
         {
-            const char* distNames[] = { "Cube", "Solid Sphere", "Sphere Surface" };
+            const char* distNames[] = { "Cube", "Solid Sphere", "Sphere Surface", "Coplanar Cube" };
             int distIdx = static_cast<int>(m_Distribution);
-            if (ImGui::Combo("Distribution", &distIdx, distNames, 3))
+            if (ImGui::Combo("Distribution", &distIdx, distNames, 4))
                 m_Distribution = static_cast<PointDistribution>(distIdx);
 
             ImGui::SliderInt("Count", &m_RandomCount, 4, 250);
@@ -344,12 +355,8 @@ namespace mge
             ImGui::Checkbox("Double-Sided Lighting", &m_bDoubleSided);
             ImGui::SetItemTooltip("Uncheck to tint inward-facing triangles dark red (useful to debug Convex Hull winding).");
 
-            if (m_Mode == GeometryMode::Delaunay3D)
-            {
-                if (ImGui::SliderFloat("Tet Shrink", &m_TetShrink, 0.35f, 1.0f))
-                    m_bNeedsVisualRebuild = true;
-            }
-
+            ImGui::Checkbox("Texture", &renderer.UseTexture());
+            ImGui::SameLine();
             ImGui::Checkbox("Grid", &renderer.ShowGrid());
             ImGui::SameLine();
             ImGui::Checkbox("Axes", &renderer.ShowAxes());
