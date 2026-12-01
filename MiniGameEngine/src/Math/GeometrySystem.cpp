@@ -133,7 +133,7 @@ namespace mge
 
         if (m_Mode == GeometryMode::ConvexHull3D)
         {
-            m_HullResult = ConvexHull3D::Compute(m_Points);
+            m_HullResult = ConvexHull3D::Compute(m_Points, m_bApplyCoplanarDelaunayFlips);
         }
         else
         {
@@ -153,13 +153,13 @@ namespace mge
         m_WireMesh.Clear();
         m_PointMesh.Clear();
 
-        // Les deux modes produisent une surface triangulee : meme affichage, couleurs differentes
-        const bool isHull = (m_Mode == GeometryMode::ConvexHull3D);
-        const std::vector<TriangleFace>& surface = isHull ? m_HullResult.faces : m_DelaunayResult.faces;
-        const std::vector<int>& surfaceVerts = isHull ? m_HullResult.hullVertexIndices : m_DelaunayResult.hullVertexIndices;
-
-        // Highlight hull vertices in gold
-        std::unordered_set<int> highlightedVerts(surfaceVerts.begin(), surfaceVerts.end());
+        // Highlight hull vertices in gold when in Convex Hull mode
+        std::unordered_set<int> highlightedVerts;
+        if (m_Mode == GeometryMode::ConvexHull3D)
+        {
+            highlightedVerts.insert(m_HullResult.hullVertexIndices.begin(),
+                                    m_HullResult.hullVertexIndices.end());
+        }
 
         const glm::vec4 defaultPointCol(0.92f, 0.94f, 0.98f, 1.0f);
         const glm::vec4 hullPointCol(1.00f, 0.78f, 0.22f, 1.0f);
@@ -170,13 +170,15 @@ namespace mge
             m_PointMesh.AddPoint(m_Points[i], isHighlighted ? hullPointCol : defaultPointCol);
         }
 
+        if (m_Mode == GeometryMode::ConvexHull3D)
         {
-            const glm::vec4 faceCol = isHull ? glm::vec4(0.24f, 0.62f, 0.92f, 1.0f)
-                                             : glm::vec4(0.30f, 0.80f, 0.62f, 1.0f);
+            const glm::vec4 faceCol = m_bApplyCoplanarDelaunayFlips
+                ? glm::vec4(0.30f, 0.80f, 0.62f, 1.0f)
+                : glm::vec4(0.24f, 0.62f, 0.92f, 1.0f);
             const glm::vec4 wireCol(0.95f, 0.97f, 1.00f, 0.90f);
             std::unordered_set<EdgeKey> drawnEdges;
 
-            for (const auto& f : surface)
+            for (const auto& f : m_HullResult.faces)
             {
                 if (!f.bValid) continue;
                 const glm::vec3& a = m_Points[f.a];
@@ -193,6 +195,33 @@ namespace mge
                 tryAddEdge(f.a, f.b);
                 tryAddEdge(f.b, f.c);
                 tryAddEdge(f.c, f.a);
+            }
+        }
+        else // Delaunay3D
+        {
+            const glm::vec4 tetFaceCol(0.30f, 0.80f, 0.62f, 1.0f);
+            const glm::vec4 tetWireCol(0.85f, 0.98f, 0.92f, 0.85f);
+
+            for (const auto& tet : m_DelaunayResult.tetrahedra)
+            {
+                if (!tet.bValid) continue;
+
+                glm::vec3 a = m_Points[tet.a];
+                glm::vec3 b = m_Points[tet.b];
+                glm::vec3 c = m_Points[tet.c];
+                glm::vec3 d = m_Points[tet.d];
+
+                if (m_TetShrink < 0.999f)
+                {
+                    const glm::vec3 center = (a + b + c + d) * 0.25f;
+                    a = center + (a - center) * m_TetShrink;
+                    b = center + (b - center) * m_TetShrink;
+                    c = center + (c - center) * m_TetShrink;
+                    d = center + (d - center) * m_TetShrink;
+                }
+
+                m_FaceMesh.AddTetrahedron(a, b, c, d, tetFaceCol);
+                m_WireMesh.AddWireTetrahedron(a, b, c, d, tetWireCol);
             }
         }
 
@@ -270,20 +299,31 @@ namespace mge
         // --- Algorithm Mode ---
         int modeIdx = static_cast<int>(m_Mode);
         if (ImGui::RadioButton("Convex Hull 3D [1]", &modeIdx, 0) ||
-            ImGui::RadioButton("Delaunay (hull + flips) [2]", &modeIdx, 1))
+            ImGui::RadioButton("Delaunay 3D [2]", &modeIdx, 1))
         {
             m_Mode = static_cast<GeometryMode>(modeIdx);
             m_bNeedsRecompute = true;
+        }
+        if (m_Mode == GeometryMode::ConvexHull3D)
+        {
+            if (ImGui::Checkbox("Delaunay Flips (coplanar)", &m_bApplyCoplanarDelaunayFlips))
+                m_bNeedsRecompute = true;
         }
 
         ImGui::Separator();
 
         // --- Stats ---
         ImGui::Text("Points: %zu", m_Points.size());
-        const SurfaceStats& st = (m_Mode == GeometryMode::ConvexHull3D) ? m_HullResult.stats : m_DelaunayResult.stats;
-        ImGui::Text("Hull: V=%d  E=%d  F=%d  (Euler %s)", st.vertices, st.edges, st.faces, st.EulerOk() ? "OK" : "KO");
-        if (m_Mode == GeometryMode::Delaunay3D)
-            ImGui::Text("Delaunay flips: %d  (degenerate fixed: %d)", st.flips, st.degenerateFixed);
+        if (m_Mode == GeometryMode::ConvexHull3D)
+        {
+            const SurfaceStats& st = m_HullResult.stats;
+            ImGui::Text("Hull: V=%d  E=%d  F=%d  (Euler %s)", st.vertices, st.edges, st.faces, st.EulerOk() ? "OK" : "KO");
+            ImGui::Text("Coplanar flips: %d  (degenerate fixed: %d)", st.flips, st.degenerateFixed);
+        }
+        else
+        {
+            ImGui::Text("Tetrahedra: %zu", m_DelaunayResult.tetrahedra.size());
+        }
         ImGui::Text("Compute Time: %.3f ms", m_LastComputeMs);
 
         ImGui::Separator();
@@ -354,6 +394,12 @@ namespace mge
             ImGui::SliderFloat("Point Size", &m_PointSize, 3.0f, 18.0f);
             ImGui::Checkbox("Double-Sided Lighting", &m_bDoubleSided);
             ImGui::SetItemTooltip("Uncheck to tint inward-facing triangles dark red (useful to debug Convex Hull winding).");
+
+            if (m_Mode == GeometryMode::Delaunay3D)
+            {
+                if (ImGui::SliderFloat("Tet Shrink", &m_TetShrink, 0.35f, 1.0f))
+                    m_bNeedsVisualRebuild = true;
+            }
 
             ImGui::Checkbox("Texture", &renderer.UseTexture());
             ImGui::SameLine();

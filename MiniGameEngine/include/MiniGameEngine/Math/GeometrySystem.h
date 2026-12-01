@@ -37,6 +37,7 @@ namespace mge
 
         // Algorithm state
         GeometryMode m_Mode = GeometryMode::ConvexHull3D;
+        bool m_bApplyCoplanarDelaunayFlips = true;
         ConvexHull3DResult m_HullResult;
         Delaunay3DResult m_DelaunayResult;
         double m_LastComputeMs = 0.0;
@@ -51,6 +52,7 @@ namespace mge
         bool m_bDoubleSided = false;
         float m_FaceAlpha = 0.45f;
         float m_PointSize = 9.0f;
+        float m_TetShrink = 0.90f; // Shrinks each Delaunay tetrahedron toward its centroid
 
         // GPU Meshes
         LitTriangleMesh m_FaceMesh;

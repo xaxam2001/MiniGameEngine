@@ -1,18 +1,15 @@
-#pragma once
+﻿#pragma once
 
 #include <vector>
 #include <glm/vec3.hpp>
 
-#include "MiniGameEngine/Math/ConvexHull3D.h"
+#include "MiniGameEngine/Math/GeometryTypes.h"
 
 namespace mge
 {
-    // Enveloppe convexe triangulee + flips : triangulation de Delaunay de la surface.
     struct Delaunay3DResult
     {
-        std::vector<TriangleFace> faces;     // Indices dans le tableau de points
-        std::vector<int> hullVertexIndices;
-        SurfaceStats stats;
+        std::vector<Tetrahedron> tetrahedra; // Indices into the input points array
     };
 
     class Delaunay3D

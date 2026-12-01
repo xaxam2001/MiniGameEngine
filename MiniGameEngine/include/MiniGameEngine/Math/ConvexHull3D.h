@@ -89,6 +89,8 @@ namespace mge
     {
     public:
         static bool BuildMesh(const std::vector<glm::vec3>& points, HullMesh& mesh);
-        static ConvexHull3DResult Compute(const std::vector<glm::vec3>& points);
+        // Flipping d'aretes sur les triangles adjacents coplanaires (critere Delaunay 2D) et degeneres (Cours 4, p. 30).
+        static void ApplyCoplanarDelaunayFlips(HullMesh& mesh, int& outFlips, int& outDegenerateFixed);
+        static ConvexHull3DResult Compute(const std::vector<glm::vec3>& points, bool applyDelaunayFlips = true);
     };
 }
