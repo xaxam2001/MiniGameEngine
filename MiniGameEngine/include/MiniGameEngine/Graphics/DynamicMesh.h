@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <vector>
 #include <glm/glm.hpp>
@@ -10,6 +10,7 @@ namespace mge
         glm::vec3 Position;
         glm::vec3 Normal;
         glm::vec4 Color;
+        glm::vec2 UV;
     };
 
     struct UnlitVertex

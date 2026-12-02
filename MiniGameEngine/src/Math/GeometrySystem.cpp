@@ -1,4 +1,4 @@
-﻿#include "MiniGameEngine/Math/GeometrySystem.h"
+#include "MiniGameEngine/Math/GeometrySystem.h"
 
 #include <chrono>
 #include <cmath>
@@ -52,13 +52,52 @@ namespace mge
                 } while (glm::dot(p, p) > 1.0f);
                 p *= m_CloudRadius;
             }
-            else // SphereSurface
+            else if (m_Distribution == PointDistribution::SphereSurface)
             {
                 do
                 {
                     p = glm::vec3(dist(m_Rng), dist(m_Rng), dist(m_Rng));
                 } while (glm::dot(p, p) < 1e-4f || glm::dot(p, p) > 1.0f);
                 p = glm::normalize(p) * m_CloudRadius;
+            }
+            else // CoplanarCube : points sur les faces d'un cube (declenche des flips coplanaires)
+            {
+                // On place d'abord des points coplanaires non-sommets puis les 8 coins pour creer des faces coplanaires
+                const float r = m_CloudRadius;
+                if (i < 6)
+                {
+                    // Points decales sur chacune des 6 faces (excentres pour provoquer des flips Delaunay 2D)
+                    const glm::vec3 facePts[6] = {
+                        {  r,  0.35f * r,  0.20f * r },
+                        { -r, -0.30f * r,  0.25f * r },
+                        {  0.25f * r,  r, -0.35f * r },
+                        { -0.20f * r, -r,  0.30f * r },
+                        {  0.35f * r, -0.25f * r,  r },
+                        { -0.30f * r,  0.20f * r, -r }
+                    };
+                    p = facePts[i];
+                }
+                else if (i < 14)
+                {
+                    const int c = i - 6;
+                    p = glm::vec3((c & 1) ? r : -r, (c & 2) ? r : -r, (c & 4) ? r : -r);
+                }
+                else
+                {
+                    // Points supplementaires sur une face aleatoire du cube
+                    const int face = i % 6;
+                    const float u = dist(m_Rng) * r;
+                    const float v = dist(m_Rng) * r;
+                    switch (face)
+                    {
+                        case 0: p = {  r, u, v }; break;
+                        case 1: p = { -r, u, v }; break;
+                        case 2: p = { u,  r, v }; break;
+                        case 3: p = { u, -r, v }; break;
+                        case 4: p = { u, v,  r }; break;
+                        default: p = { u, v, -r }; break;
+                    }
+                }
             }
 
             m_Points.push_back(p);
@@ -94,7 +133,7 @@ namespace mge
 
         if (m_Mode == GeometryMode::ConvexHull3D)
         {
-            m_HullResult = ConvexHull3D::Compute(m_Points);
+            m_HullResult = ConvexHull3D::Compute(m_Points, m_bApplyCoplanarDelaunayFlips);
         }
         else
         {
@@ -133,7 +172,9 @@ namespace mge
 
         if (m_Mode == GeometryMode::ConvexHull3D)
         {
-            const glm::vec4 faceCol(0.24f, 0.62f, 0.92f, 1.0f);
+            const glm::vec4 faceCol = m_bApplyCoplanarDelaunayFlips
+                ? glm::vec4(0.30f, 0.80f, 0.62f, 1.0f)
+                : glm::vec4(0.24f, 0.62f, 0.92f, 1.0f);
             const glm::vec4 wireCol(0.95f, 0.97f, 1.00f, 0.90f);
             std::unordered_set<EdgeKey> drawnEdges;
 
@@ -170,7 +211,6 @@ namespace mge
                 glm::vec3 c = m_Points[tet.c];
                 glm::vec3 d = m_Points[tet.d];
 
-                // Optionally shrink each tetrahedron toward its centroid to inspect interior structure
                 if (m_TetShrink < 0.999f)
                 {
                     const glm::vec3 center = (a + b + c + d) * 0.25f;
@@ -264,15 +304,26 @@ namespace mge
             m_Mode = static_cast<GeometryMode>(modeIdx);
             m_bNeedsRecompute = true;
         }
+        if (m_Mode == GeometryMode::ConvexHull3D)
+        {
+            if (ImGui::Checkbox("Delaunay Flips (coplanar)", &m_bApplyCoplanarDelaunayFlips))
+                m_bNeedsRecompute = true;
+        }
 
         ImGui::Separator();
 
         // --- Stats ---
         ImGui::Text("Points: %zu", m_Points.size());
         if (m_Mode == GeometryMode::ConvexHull3D)
-            ImGui::Text("Hull Faces: %zu", m_HullResult.faces.size());
+        {
+            const SurfaceStats& st = m_HullResult.stats;
+            ImGui::Text("Hull: V=%d  E=%d  F=%d  (Euler %s)", st.vertices, st.edges, st.faces, st.EulerOk() ? "OK" : "KO");
+            ImGui::Text("Coplanar flips: %d  (degenerate fixed: %d)", st.flips, st.degenerateFixed);
+        }
         else
+        {
             ImGui::Text("Tetrahedra: %zu", m_DelaunayResult.tetrahedra.size());
+        }
         ImGui::Text("Compute Time: %.3f ms", m_LastComputeMs);
 
         ImGui::Separator();
@@ -280,9 +331,9 @@ namespace mge
         // --- Random Cloud Generator ---
         if (ImGui::CollapsingHeader("Point Cloud Generator", ImGuiTreeNodeFlags_DefaultOpen))
         {
-            const char* distNames[] = { "Cube", "Solid Sphere", "Sphere Surface" };
+            const char* distNames[] = { "Cube", "Solid Sphere", "Sphere Surface", "Coplanar Cube" };
             int distIdx = static_cast<int>(m_Distribution);
-            if (ImGui::Combo("Distribution", &distIdx, distNames, 3))
+            if (ImGui::Combo("Distribution", &distIdx, distNames, 4))
                 m_Distribution = static_cast<PointDistribution>(distIdx);
 
             ImGui::SliderInt("Count", &m_RandomCount, 4, 250);
@@ -350,6 +401,8 @@ namespace mge
                     m_bNeedsVisualRebuild = true;
             }
 
+            ImGui::Checkbox("Texture", &renderer.UseTexture());
+            ImGui::SameLine();
             ImGui::Checkbox("Grid", &renderer.ShowGrid());
             ImGui::SameLine();
             ImGui::Checkbox("Axes", &renderer.ShowAxes());

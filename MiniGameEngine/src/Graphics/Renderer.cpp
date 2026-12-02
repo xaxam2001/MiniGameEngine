@@ -1,4 +1,4 @@
-﻿#include "MiniGameEngine/Graphics/Renderer.h"
+#include "MiniGameEngine/Graphics/Renderer.h"
 
 #include <iostream>
 #include <GL/glew.h>
@@ -37,6 +37,34 @@ namespace mge
         m_AxesMesh.UploadIfDirty();
     }
 
+    // Texture procedurale : damier doux + fines lignes (pas de dependance a un chargeur d'images)
+    void Renderer::BuildProceduralTexture()
+    {
+        constexpr int size = 128;
+        std::vector<unsigned char> pixels(size * size * 4);
+        for (int y = 0; y < size; ++y)
+            for (int x = 0; x < size; ++x)
+            {
+                const bool checker = ((x / 32) + (y / 32)) % 2 == 0;
+                const bool line = (x % 32 == 0) || (y % 32 == 0);
+                unsigned char v = checker ? 235 : 190;
+                if (line) v = 120;
+                unsigned char* px = &pixels[(y * size + x) * 4];
+                px[0] = px[1] = px[2] = v;
+                px[3] = 255;
+            }
+
+        glGenTextures(1, &m_Texture);
+        glBindTexture(GL_TEXTURE_2D, m_Texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+
     bool Renderer::Initialize()
     {
 #ifdef _DEBUG
@@ -62,6 +90,7 @@ namespace mge
         }
 
         BuildReferenceGeometry();
+        BuildProceduralTexture();
         return true;
     }
 
@@ -69,6 +98,7 @@ namespace mge
     {
         m_GridMesh.Destroy();
         m_AxesMesh.Destroy();
+        if (m_Texture != 0) { glDeleteTextures(1, &m_Texture); m_Texture = 0; }
         m_LitShader.Destroy();
         m_UnlitShader.Destroy();
     }
@@ -124,8 +154,14 @@ namespace mge
         m_LitShader.SetVec3("uViewPos", m_Camera.GetPosition());
         m_LitShader.SetFloat("uAlpha", alpha);
         m_LitShader.SetInt("uDoubleSided", doubleSided ? 1 : 0);
+        m_LitShader.SetInt("uUseTexture", m_bUseTexture ? 1 : 0);
+        m_LitShader.SetInt("uTexture", 0);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, m_Texture);
 
         mesh.Draw();
+
+        glBindTexture(GL_TEXTURE_2D, 0);
 
         Shader::Unbind();
 

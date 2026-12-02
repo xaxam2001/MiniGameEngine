@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <random>
 #include <vector>
@@ -21,7 +21,8 @@ namespace mge
     {
         Cube = 0,
         SolidSphere = 1,
-        SphereSurface = 2
+        SphereSurface = 2,
+        CoplanarCube = 3
     };
 
     class GeometrySystem : public BaseSystem
@@ -36,6 +37,7 @@ namespace mge
 
         // Algorithm state
         GeometryMode m_Mode = GeometryMode::ConvexHull3D;
+        bool m_bApplyCoplanarDelaunayFlips = true;
         ConvexHull3DResult m_HullResult;
         Delaunay3DResult m_DelaunayResult;
         double m_LastComputeMs = 0.0;

@@ -1,4 +1,4 @@
-﻿#include "MiniGameEngine/Graphics/DynamicMesh.h"
+#include "MiniGameEngine/Graphics/DynamicMesh.h"
 
 #include <cstddef>
 #include <GL/glew.h>
@@ -37,6 +37,11 @@ namespace mge
         glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(LitVertex),
                               reinterpret_cast<void*>(offsetof(LitVertex, Color)));
 
+        // layout(location = 3) UV
+        glEnableVertexAttribArray(3);
+        glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(LitVertex),
+                              reinterpret_cast<void*>(offsetof(LitVertex, UV)));
+
         glBindVertexArray(0);
     }
 
@@ -60,9 +65,18 @@ namespace mge
         float lenSq = glm::dot(cross, cross);
         glm::vec3 normal = (lenSq > 1e-12f) ? (cross / std::sqrt(lenSq)) : glm::vec3(0.0f, 1.0f, 0.0f);
 
-        m_Vertices.push_back({ a, normal, color });
-        m_Vertices.push_back({ b, normal, color });
-        m_Vertices.push_back({ c, normal, color });
+        // Projection planaire (axe dominant de la normale) : les triangles coplanaires partagent la meme texture
+        const glm::vec3 an = glm::abs(normal);
+        auto uv = [&](const glm::vec3& p) -> glm::vec2
+        {
+            if (an.x >= an.y && an.x >= an.z) return glm::vec2(p.y, p.z) * 0.5f;
+            if (an.y >= an.z)                 return glm::vec2(p.x, p.z) * 0.5f;
+            return glm::vec2(p.x, p.y) * 0.5f;
+        };
+
+        m_Vertices.push_back({ a, normal, color, uv(a) });
+        m_Vertices.push_back({ b, normal, color, uv(b) });
+        m_Vertices.push_back({ c, normal, color, uv(c) });
         m_bDirty = true;
     }
 
