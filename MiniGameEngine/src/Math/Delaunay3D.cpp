@@ -210,7 +210,7 @@ namespace mge
                 }
             }
 
-            // 3. Restore Delaunay condition with bistellar flips
+            // 3. Restore Delaunay condition with tetrahedra flips
             std::vector<FaceKey> newFaces;
             std::vector<EdgeKey> newEdges;
 
